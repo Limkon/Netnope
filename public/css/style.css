@@ -317,11 +317,27 @@ input[type="search"] {
 }
 
 .form-styled input[type="file"], form input[type="file"] {
-    padding: 8px 0;
-    min-height: auto;
-    border: none;
+    display: block;
+    width: 100%;
+    padding: 0.5rem 0.9rem;
+    min-height: 40px;
     color: var(--text-secondary);
+    background-color: var(--bg-surface);
+    border: 1px dashed var(--border-color);
+    border-radius: 6px;
+    box-sizing: border-box;
+    cursor: pointer;
 }
+input[type="file"]::file-selector-button {
+    margin-right: 0.75rem;
+    padding: 0.35rem 0.9rem;
+    color: var(--text-primary);
+    background: rgba(255,255,255,0.08);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    cursor: pointer;
+}
+input[type="file"]::file-selector-button:hover { background: rgba(255,255,255,0.16); }
 
 .form-styled input[type="checkbox"], form input[type="checkbox"] {
     display: inline-block;
@@ -979,3 +995,31 @@ footer a:hover {
         max-height: 260px;
     }
 }
+
+/* 首页布局: 主列表 + 侧边栏 (热门/最新), 移动端单列 */
+.home-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px;align-items:start}
+.home-sidebar{display:flex;flex-direction:column;gap:16px;position:sticky;top:16px}
+.sidebar-card{background:var(--bg-surface);border:1px solid var(--border-color);border-radius:8px;padding:16px}
+.sidebar-card h3{margin:0 0 10px;color:#fff;font-size:1rem}
+.sidebar-list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.sidebar-list a{color:var(--cyber-cyan);text-decoration:none}
+.sidebar-list a:hover{text-decoration:underline}
+.category-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.category-chip{background:rgba(255,255,255,.05);color:var(--text-primary);border:1px solid var(--border-color);border-radius:999px;padding:6px 14px;cursor:pointer}
+.category-chip.active{background:rgba(0,210,255,.18);border-color:var(--cyber-cyan);color:#fff}
+.prev-next{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:26px 0 8px}
+.prev-next a,.related-list a{color:var(--cyber-cyan);text-decoration:none}
+.related-section{margin-top:18px}
+.related-list{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}
+.mgmt-overview{background:var(--bg-surface);border:1px solid var(--border-color);border-radius:8px;padding:18px;margin-bottom:22px}
+.overview-stats{display:flex;flex-wrap:wrap;gap:18px;margin-bottom:10px}
+@media (max-width:860px){
+  .home-layout{grid-template-columns:1fr}
+  .home-sidebar{position:static}
+  .toolbar-actions{flex-direction:column;align-items:stretch!important}
+  .toolbar-actions>*{min-width:0!important;width:100%}
+  .navbar-inner{flex-wrap:wrap}
+  .note-view-meta{gap:10px}
+}
+:focus-visible{outline:2px solid var(--cyber-cyan);outline-offset:2px}
+mark{background:rgba(0,210,255,.3);color:#fff;padding:2px 4px;border-radius:3px}

@@ -24,6 +24,24 @@ function getGeneralNavData(session) {
 }
 
 const MIN_PASSWORD_LENGTH = 6;
+// 登录限流: 同 IP+用户名 10 分钟内失败 10 次后拒绝 (内存计数, 重启清零)
+const loginFailures = new Map();
+function loginRateLimited(req, username) {
+    const key = `${req.socket?.remoteAddress||''}|${String(username||'').toLowerCase()}`;
+    const now = Date.now();
+    const rec = loginFailures.get(key);
+    if (rec && now - rec.first > 10*60*1000) { loginFailures.delete(key); return false; }
+    return !!(rec && rec.count >= 10);
+}
+function recordLoginFailure(req, username) {
+    const key = `${req.socket?.remoteAddress||''}|${String(username||'').toLowerCase()}`;
+    const now = Date.now(); const rec = loginFailures.get(key);
+    if (!rec || now - rec.first > 10*60*1000) loginFailures.set(key, {first: now, count: 1});
+    else rec.count++;
+}
+function clearLoginFailures(req, username) {
+    loginFailures.delete(`${req.socket?.remoteAddress||''}|${String(username||'').toLowerCase()}`);
+}
 // 保留用户名: 'anyone' 是开启匿名访问的系统开关账号, 'admin' 为预置管理员, 均禁止被普通注册占用
 // (旧实现下若 anyone 尚不存在, 任何人都能注册同名账号并被 storage 特判成匿名角色)
 const RESERVED_USERNAMES = new Set(['anyone', 'admin']);
@@ -78,11 +96,19 @@ module.exports = {
                 ...getGeneralNavData(context.session)
             }, 400);
         }
+        if (loginRateLimited(context.req, username)) {
+            return serveHtmlWithPlaceholders(context.res, path.join(PUBLIC_DIR, 'login.html'), {
+                error_message: '登录失败次数过多，请 10 分钟后再试。', username_value: username || '',
+                ...getGeneralNavData(context.session)
+            }, 429);
+        }
         const user = storage.findUserByUsername(typeof username === 'string' ? username.trim() : username);
         if (user && user.salt && auth.verifyPassword(password, user.salt, user.hashedPassword)) {
+            clearLoginFailures(context.req, username);
             auth.login(context.res, { id: user.id, username: user.username, role: user.role });
             redirect(context.res, '/');
         } else {
+            recordLoginFailure(context.req, username);
             serveHtmlWithPlaceholders(context.res, path.join(PUBLIC_DIR, 'login.html'), {
                 error_message: '用户名或密码错误。', username_value: username || '',
                 ...getGeneralNavData(context.session)

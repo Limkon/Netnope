@@ -17,7 +17,7 @@ const UPLOADS_DIR = storage.UPLOADS_DIR;
 const KNOWN_PAGE_PATHS = new Set([
     '/', '/index.html', '/login', '/register', '/logout', '/management',
     '/change-password', '/article/view', '/article/new', '/article/edit',
-    '/admin/users', '/admin/stats'
+    '/admin/users', '/admin/stats', '/robots.txt', '/sitemap.xml', '/feed.xml'
 ]);
 
 // 页面导航的友好 404: API 请求仍返回 JSON, 浏览器请求返回带样式的页面
@@ -122,6 +122,15 @@ module.exports = {
             }
         }
 
+        // CSRF 纵深防御: 变更请求若带 Origin, 必须与 Host 同源 (SameSite=Lax 之外再加一层)
+        if (method !== 'GET' && method !== 'HEAD' && headers.origin) {
+            let originHost = null;
+            try { originHost = new URL(headers.origin).host; } catch (e) { /* 非法 Origin 直接拒绝 */ }
+            if (!originHost || originHost !== headers.host) {
+                return sendForbidden(res, "跨源请求已被拒绝。");
+            }
+        }
+
         const context = { req, res, pathname, method, query, files, body, rawBuffer, session: null };
         context.session = authenticate(req);
 
@@ -179,6 +188,10 @@ module.exports = {
             storage.logTraffic(req, parsedUrl);
         }
 
+        // --- SEO / 订阅 (公开) ---
+        if (pathname === '/robots.txt' && method === 'GET') return articleController.getRobots(context);
+        if (pathname === '/sitemap.xml' && method === 'GET') return articleController.getSitemap(context);
+        if (pathname === '/feed.xml' && method === 'GET') return articleController.getFeed(context);
         // --- 公共 API 路由 (无修改) ---
         if (pathname === '/api/stats' && method === 'GET') {
             return userController.getPublicSiteStats(context);
@@ -245,6 +258,7 @@ module.exports = {
         if (pathname === '/api/users/me/password' && method === 'POST') return userController.changeOwnPassword(context);
         if ((pathname === '/' || pathname === '/index.html') && method === 'GET') return articleController.getArticlesPage(context);
         if (pathname === '/management' && method === 'GET') return userController.getManagementPage(context);
+        if (pathname === '/api/management/overview' && method === 'GET') return articleController.getManagementOverview(context);
         if (pathname === '/api/articles' && method === 'GET') return articleController.getAllArticles(context);
         if (pathname === '/api/articles' && method === 'POST') return articleController.createArticle(context); 
         if (pathname.startsWith('/api/articles/') && !pathname.includes('/comments') && method === 'GET') return articleController.getArticleById(context); 
@@ -271,6 +285,7 @@ module.exports = {
             if (pathname.startsWith('/api/admin/users/') && method === 'DELETE') return userController.deleteUserByAdmin(context);
             if (pathname === '/api/admin/settings' && method === 'GET') return userController.getSiteSettings(context);
             if (pathname === '/api/admin/settings' && method === 'POST') return userController.updateSiteSettings(context);
+            if (pathname === '/api/admin/categories/rename' && method === 'POST') return articleController.renameCategory(context);
             if (pathname.startsWith('/api/admin/articles/') && pathname.endsWith('/pin') && method === 'PUT') {
                 return articleController.toggleArticlePinStatus(context);
             }

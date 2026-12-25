@@ -326,7 +326,12 @@ function htmlToPlainText(html, maxLength) {
         .replace(/\s+/g, ' ')
         .trim();
     if (maxLength && text.length > maxLength) {
-        return text.slice(0, maxLength) + '...';
+        let cut = text.slice(0, maxLength);
+        // 不拆代理对 (emoji 等), 并尽量在句读/空格处收尾, 避免句中生硬截断
+        if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+        const boundary = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'), cut.lastIndexOf('. '), cut.lastIndexOf(' '));
+        if (boundary >= Math.floor(maxLength * 0.6)) cut = cut.slice(0, boundary + 1);
+        return cut.replace(/[\s,，、;；:：]+$/, '') + '…';
     }
     return text;
 }

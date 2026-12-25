@@ -121,7 +121,16 @@ module.exports = {
                 }
             }
             setSecurityHeaders(res);
-            res.writeHead(200, { 'Content-Type': getContentType(fullPath) });
+            const headers = { 'Content-Type': getContentType(fullPath) };
+            if (/\.(css|js|svg|ico|png|jpg|jpeg|gif)$/i.test(fullPath) && !isInsideDir(uploadsDir, fullPath)) {
+                headers['Cache-Control'] = 'public, max-age=3600';
+            }
+            // 上传附件一律以下载方式交付并沙箱化, 防历史 html/svg 附件同源执行
+            if (isInsideDir(uploadsDir, fullPath)) {
+                headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(fullPath))}`;
+                headers['Content-Security-Policy'] = "default-src 'none'; sandbox";
+            }
+            res.writeHead(200, headers);
             res.end(content);
         });
     },
@@ -171,7 +180,7 @@ module.exports = {
             }
 
             setSecurityHeaders(res);
-            res.writeHead(statusCode, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.writeHead(statusCode, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
             res.end(renderedHtml);
         });
     }

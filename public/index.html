@@ -12,6 +12,7 @@
     <meta property="og:description" content="精选实用工具、技术干货与福利资源">
     <meta property="og:site_name" content="网络福利资源分享网站">
     <meta name="theme-color" content="#0a0e17">
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="/feed.xml">
 </head>
 <body>
     <!-- 顶部统一高密度科技导航栏 -->
@@ -52,6 +53,13 @@
                 </select>
             </div>
 
+            <div class="category-filter" style="min-width:130px;">
+                <select id="sortSelect" title="排序方式">
+                    <option value="latest">最新更新</option>
+                    <option value="popular">阅读量最高</option>
+                    <option value="comments">评论最多</option>
+                </select>
+            </div>
             <!-- 清除搜索按钮 -->
             <button id="clearSearchButton" class="button-action button-cancel" style="min-width: 90px; display: none;">清除筛选</button>
         </div>
@@ -64,8 +72,11 @@
             </span>
         </h2> 
         
-        <div id="globalMessageArea" style="margin-bottom: 15px;"></div>
+        <div id="globalMessageArea" style="margin-bottom: 15px;" aria-live="polite"></div>
 
+        <nav id="categoryChips" class="category-chips" aria-label="分类导航"></nav>
+        <div class="home-layout">
+        <div class="home-main">
         <!-- 文章列表挂载区域 -->
         <div id="articlesContainer">
             <p style="text-align: center; color: var(--cyber-cyan); padding: 30px;">正在加载文章...</p>
@@ -73,6 +84,13 @@
 
         <!-- 分页挂载区域 -->
         <div id="paginationContainer"></div>
+        </div>
+        <aside class="home-sidebar">
+            <section class="sidebar-card"><h3>🔥 热门文章</h3><ul id="popularList" class="sidebar-list"><li>加载中…</li></ul></section>
+            <section class="sidebar-card"><h3>🆕 最新更新</h3><ul id="latestList" class="sidebar-list"><li>加载中…</li></ul></section>
+            <section class="sidebar-card"><h3>📡 订阅</h3><p><a href="/feed.xml">RSS 订阅</a> · <a href="/sitemap.xml">站点地图</a></p></section>
+        </aside>
+        </div>
     </div>
 
     <!-- 全局页脚 -->

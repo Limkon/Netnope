@@ -73,6 +73,7 @@ module.exports = {
         if (!content || content.trim() === '') {
             return sendBadRequest(context.res, "评论内容不能为空。");
         }
+        if (content.trim().length > 2000) return sendBadRequest(context.res, "评论不能超过 2000 字。");
 
         // 验证文章是否存在
         const article = storage.findArticleById(articleId);
