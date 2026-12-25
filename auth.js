@@ -31,7 +31,11 @@ module.exports = {
         if (providedPassword === '' || providedPassword === null || providedPassword === undefined) {
             return false;
         }
-        return storage.hashPassword(providedPassword, salt) === hashedPassword;
+        const candidate = storage.hashPassword(providedPassword, salt);
+        // 定长比较, 避免普通字符串比较的时序侧信道
+        const a = Buffer.from(candidate, 'utf8');
+        const b = Buffer.from(hashedPassword || '', 'utf8');
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
     },
     login: (res, userSessionData) => {
         const sessionId = generateSessionId();
@@ -42,7 +46,10 @@ module.exports = {
             role: userSessionData.role,
             expiresAt
         };
-        res.setHeader('Set-Cookie', `sessionId=${sessionId}; HttpOnly; Path=/; Max-Age=${SESSION_DURATION / 1000}; SameSite=Lax`);
+        // 站点部署在 HTTPS 后面时可通过 SESSION_COOKIE_SECURE=true 额外要求 Secure 标志;
+        // 默认不强制, 保证 http://localhost 本地开发可用。
+        const secureFlag = process.env.SESSION_COOKIE_SECURE === 'true' ? '; Secure' : '';
+        res.setHeader('Set-Cookie', `sessionId=${sessionId}; HttpOnly; Path=/; Max-Age=${SESSION_DURATION / 1000}; SameSite=Lax${secureFlag}`);
     },
     logout: (req, res) => {
         const cookies = parseCookies(req.headers.cookie);
@@ -50,7 +57,8 @@ module.exports = {
         if (sessionId && sessions[sessionId]) {
             delete sessions[sessionId];
         }
-        res.setHeader('Set-Cookie', 'sessionId=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax');
+        const secureFlag = process.env.SESSION_COOKIE_SECURE === 'true' ? '; Secure' : '';
+        res.setHeader('Set-Cookie', `sessionId=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secureFlag}`);
     },
     authenticate: (req) => {
         const cookies = parseCookies(req.headers.cookie);
@@ -68,7 +76,6 @@ module.exports = {
         // 如果没有有效会话，检查 "anyone" 用户是否存在以提供匿名访问
         const anyoneUser = storage.findUserByUsername('anyone');
         if (anyoneUser && anyoneUser.role === 'anonymous') {
-            console.log('提供匿名用户访问权限。');
             return {
                 userId: anyoneUser.id, // 或者一个特殊的匿名ID
                 username: '匿名用戶', // <-- 修改点

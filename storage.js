@@ -3,13 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DATA_DIR = path.join(__dirname, 'data');
+// 数据/上传目录可用环境变量覆盖 (便于部署到不同磁盘, 也便于自动化测试使用临时目录)
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const ARTICLES_FILE = path.join(DATA_DIR, 'articles.json'); 
-const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json'); 
-const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json'); 
-const TRAFFIC_LOG_FILE = path.join(DATA_DIR, 'traffic.log.jsonl'); 
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const ARTICLES_FILE = path.join(DATA_DIR, 'articles.json');
+const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const TRAFFIC_LOG_FILE = path.join(DATA_DIR, 'traffic.log.jsonl');
+const UPLOADS_DIR = process.env.UPLOADS_DIR ? path.resolve(process.env.UPLOADS_DIR) : path.join(__dirname, 'uploads');
 
 // 密码加密参数 (PBKDF2)
 const HASH_ITERATIONS = 100000;
@@ -68,10 +69,14 @@ function readJsonFile(filePath, defaultValue = []) {
     }
 }
 
-// 安全写入 JSON 文件
+// 安全写入 JSON 文件: 先写临时文件再 rename 原子替换,
+// 避免进程在写入中途被杀死时留下被截断/损坏的 JSON 文件导致整库丢失。
 function writeJsonFile(filePath, data) {
     try {
-        fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+        const tmpPath = `${filePath}.${process.pid}.tmp`;
+        fs.mkdirSync(path.dirname(filePath), { recursive: true });
+        fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+        fs.renameSync(tmpPath, filePath);
     } catch (e) {
         console.error(`写入 JSON 文件 ${filePath} 失败:`, e);
     }
@@ -100,6 +105,7 @@ function deleteCommentsForUser(userId) {
 }
 
 module.exports = {
+    DATA_DIR,
     UPLOADS_DIR,
     hashPassword,
     generateSalt,
@@ -271,9 +277,10 @@ module.exports = {
         if (newSettings.articlesPerPage !== undefined) {
              const parsedValue = parseInt(newSettings.articlesPerPage, 10);
              if (isNaN(parsedValue) || parsedValue < 1) {
-                 newSettings.articlesPerPage = DEFAULT_SETTINGS.articlesPerPage; 
+                 newSettings.articlesPerPage = DEFAULT_SETTINGS.articlesPerPage;
              } else {
-                 newSettings.articlesPerPage = parsedValue;
+                 // 与管理界面文案 (1 - 100) 一致地钳制上限, 避免误填超大页长拖垮列表渲染
+                 newSettings.articlesPerPage = Math.min(parsedValue, 100);
              }
         }
         writeJsonFile(SETTINGS_FILE, newSettings);
@@ -402,6 +409,7 @@ module.exports = {
             article.createdAt = new Date().toISOString();
             article.updatedAt = new Date().toISOString();
             article.isPinned = (article.isPinned === true);
+            article.viewCount = 0;
             articles.push(article);
         } else {
             // 更新文章
@@ -427,6 +435,16 @@ module.exports = {
     },
 
     findArticleById: (id) => readJsonFile(ARTICLES_FILE).find(n => n.id === id),
+
+    // 文章阅读量 +1 (独立于 saveArticle: 不触碰 updatedAt, 因此不影响列表的更新时间排序)
+    incrementArticleViews: (articleId) => {
+        const articles = readJsonFile(ARTICLES_FILE);
+        const article = articles.find(n => n.id === articleId);
+        if (!article) return null;
+        article.viewCount = (parseInt(article.viewCount, 10) || 0) + 1;
+        writeJsonFile(ARTICLES_FILE, articles);
+        return article.viewCount;
+    },
 
     deleteArticle: (articleId) => {
         let articles = readJsonFile(ARTICLES_FILE);
@@ -458,6 +476,15 @@ module.exports = {
     getComments: (articleId) => {
         return readJsonFile(COMMENTS_FILE).filter(c => c.articleId === articleId)
                .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    },
+
+    // 一次读出全部评论并聚合成 { articleId: 评论数 }, 供文章列表展示评论数, 避免逐篇读文件
+    getCommentCounts: () => {
+        const counts = {};
+        for (const comment of readJsonFile(COMMENTS_FILE)) {
+            counts[comment.articleId] = (counts[comment.articleId] || 0) + 1;
+        }
+        return counts;
     },
 
     saveComment: (comment) => {

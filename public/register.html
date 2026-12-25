@@ -5,24 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>注册 - 网络福利资源分享网站</title>
     <link rel="stylesheet" href="/css/style.css">
-    <style>
-        .placeholder-content {
-            text-align: center;
-            padding: 60px 20px;
-            font-size: 1.4rem;
-            color: var(--text-secondary);
-            background: var(--bg-surface);
-            border: 1px dashed var(--border-color);
-            border-radius: 8px;
-            margin-top: 15px;
-        }
-        .placeholder-icon {
-            font-size: 3rem;
-            display: block;
-            margin-bottom: 15px;
-            filter: drop-shadow(0 0 10px rgba(0, 210, 255, 0.4));
-        }
-    </style>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="theme-color" content="#0a0e17">
 </head>
 <body>
     <!-- 顶部统一高密度科技导航栏 -->
@@ -35,26 +19,68 @@
                 </a>
             </h1>
             <nav id="mainNav">
-                <!-- 接入全站统一导航 -->
+                <!-- 由 main.js 动态挂载导航链接与登录状态 -->
             </nav>
         </div>
     </header>
 
     <div class="container">
-        <h2>
-            <span>用户注册</span>
-            <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted); margin-left: auto;">
-                系统公告
-            </span>
-        </h2>
+        <div class="form-container">
+            <h2>
+                <span>📝 新成员加入</span>
+                <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted); margin-left: auto;">
+                    默认赋予会员角色
+                </span>
+            </h2>
 
-        <!-- 保持原有的提示内容 -->
-        <div class="placeholder-content">
-            <span class="placeholder-icon">🚧</span>
-            <p style="margin: 0; color: var(--text-primary); font-weight: 500;">此功能暂时未开放，敬请期待！</p>
-            <div style="margin-top: 30px;">
-                <a href="/" class="button-action">返回首页</a>
-            </div>
+            <div id="registerMessage" style="margin-bottom: 15px;"></div>
+
+            <form id="registerForm" class="form-styled" novalidate>
+                <div>
+                    <label for="username">用户名 <span style="color: var(--cyber-pink);">*</span>:</label>
+                    <input
+                        type="text"
+                        id="username"
+                        name="username"
+                        placeholder="2-24 位字母、数字、下划线或连字符"
+                        required
+                        minlength="2"
+                        maxlength="24"
+                        autocomplete="username"
+                    >
+                </div>
+
+                <div>
+                    <label for="password">密码 <span style="color: var(--cyber-pink);">*</span>:</label>
+                    <input
+                        type="password"
+                        id="password"
+                        name="password"
+                        placeholder="至少 6 位"
+                        required
+                        minlength="6"
+                        autocomplete="new-password"
+                    >
+                </div>
+
+                <div>
+                    <label for="confirmPassword">确认密码 <span style="color: var(--cyber-pink);">*</span>:</label>
+                    <input
+                        type="password"
+                        id="confirmPassword"
+                        name="confirmPassword"
+                        placeholder="再次确认您的登录密码"
+                        required
+                        minlength="6"
+                        autocomplete="new-password"
+                    >
+                </div>
+
+                <div class="form-actions" style="margin-top: 25px;">
+                    <button type="submit" id="registerButton" class="button-action" style="flex-grow: 1;">确认注册账户</button>
+                    <a href="/login" class="button-action button-cancel" style="flex-grow: 1;">已有账户？返回登录</a>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -65,7 +91,7 @@
 
     <script src="/js/main.js"></script>
     <script>
-        // 传递导航所需的基础变量
+        // 传递导航所需的基础变量 (表单逻辑见 main.js 中 /register 分支)
         const currentUsernameFromServer = "{{username}}";
         const currentUserRoleFromServer = "{{userRole}}";
         const currentUserIdFromServer = "{{userId}}";

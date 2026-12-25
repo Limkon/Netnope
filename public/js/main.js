@@ -320,6 +320,9 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
         renderCategoryFilter(data.categories, category);
     }
 
+    const totalEl = document.getElementById('articlesTotal');
+    if (totalEl) totalEl.textContent = `共 ${data.totalArticles != null ? data.totalArticles : 0} 篇`;
+
     const articles = Array.isArray(data.articles) ? data.articles : [];
     if (articles.length === 0) {
         let noArticlesMessage = `<p style="padding: 20px 0; text-align: center; color: var(--text-muted);">暂无文章发表。`;
@@ -354,9 +357,15 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
         }
 
         let titleHtml = escapeHtml(article.title);
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = article.content; 
-        const textContentForPreview = tempDiv.textContent || tempDiv.innerText || ""; 
+        let textContentForPreview = '';
+        if (typeof article.excerpt === 'string' && article.excerpt) {
+            // 服务端下发的纯文本摘要, 直接以纯文本使用, 无需也不应再走 innerHTML 解析
+            textContentForPreview = article.excerpt;
+        } else {
+            const tempDiv = document.createElement("div");
+            tempDiv.innerHTML = article.content || '';
+            textContentForPreview = tempDiv.textContent || tempDiv.innerText || '';
+        }
         let contentPreviewHtml = escapeHtml(textContentForPreview.substring(0, 160) + (textContentForPreview.length > 160 ? '...' : ''));
 
         if (searchTerm) {
@@ -411,6 +420,8 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
                     ${categoryHtml}
                     ${ownerInfo}
                     <span>更新于: ${new Date(article.updatedAt).toLocaleString('zh-CN')}</span>
+                    <span title="阅读量">👁️ ${Number(article.viewCount) || 0}</span>
+                    <span title="评论数">💬 ${Number(article.commentCount) || 0}</span>
                 </div>
                 <div class="note-content-preview">${contentPreviewHtml}</div>
                 ${attachmentHtml}
@@ -940,6 +951,52 @@ async function deleteUserByAdmin(userId, username) {
     }
 }
 
+// --- 用户注册 ---
+function setupRegisterForm() {
+    const registerForm = document.getElementById('registerForm');
+    const registerButton = document.getElementById('registerButton');
+    if (!registerForm || !registerButton) return;
+
+    registerForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        displayMessage('', 'info', 'registerMessage');
+
+        const username = document.getElementById('username').value.trim();
+        const password = document.getElementById('password').value;
+        const confirmPassword = document.getElementById('confirmPassword').value;
+
+        if (!username) {
+            displayMessage('用户名不能为空。', 'error', 'registerMessage');
+            return;
+        }
+        if (password.length < 6) {
+            displayMessage('密码长度至少为 6 位。', 'error', 'registerMessage');
+            return;
+        }
+        if (password !== confirmPassword) {
+            displayMessage('两次输入的密码不一致，请仔细核对。', 'error', 'registerMessage');
+            return;
+        }
+
+        registerButton.disabled = true;
+        registerButton.textContent = '正在注册中...';
+
+        const result = await fetchData('/api/users/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+
+        if (result && result.id) {
+            displayMessage('注册成功！正在跳转至登录界面...', 'success', 'registerMessage');
+            setTimeout(() => { window.location.href = '/login?registered=true'; }, 1200);
+        }
+
+        registerButton.disabled = false;
+        registerButton.textContent = '确认注册账户';
+    });
+}
+
 // --- 修改自身密码 ---
 function setupChangeOwnPasswordForm() {
     const form = document.getElementById('changeOwnPasswordForm');
@@ -951,6 +1008,10 @@ function setupChangeOwnPasswordForm() {
             const newPassword = document.getElementById('newPasswordUser').value;
             const confirmNewPassword = document.getElementById('confirmNewPasswordUser').value;
 
+            if (newPassword.length < 6) {
+                displayMessage('新密码长度至少为 6 位。', 'error', 'changePasswordMessage');
+                return;
+            }
             if (newPassword !== confirmNewPassword) {
                 displayMessage('两次输入的新密码不一致。', 'error', 'changePasswordMessage');
                 return;
@@ -1061,6 +1122,8 @@ document.addEventListener('DOMContentLoaded', () => {
         loadUsersForAdmin(currentAdminIdGlobal); 
         setupAdminUserForm();
         setupSiteSettingsForm(); 
+    } else if (path === '/register') {
+        setupRegisterForm();
     } else if (path === '/change-password') {
         setupChangeOwnPasswordForm();
     } else if (path === '/admin/stats') {

@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>首页 - 网络福利资源分享网站</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="description" content="网络福利资源分享: 精选实用工具、技术干货与福利资源, 注册即可评论, 咨询师发布与分享。">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="网络福利资源分享网站">
+    <meta property="og:description" content="精选实用工具、技术干货与福利资源">
+    <meta property="og:site_name" content="网络福利资源分享网站">
+    <meta name="theme-color" content="#0a0e17">
 </head>
 <body>
     <!-- 顶部统一高密度科技导航栏 -->
@@ -27,6 +34,7 @@
         <div class="toolbar-actions" style="margin-bottom: 25px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
             <!-- 搜索表单 -->
             <form id="searchForm" style="display: flex; gap: 8px; flex-grow: 2; min-width: 260px;">
+                <label for="searchInput" class="sr-only">搜索文章</label>
                 <input 
                     type="search" 
                     id="searchInput" 
@@ -52,7 +60,7 @@
         <h2>
             <span>文章列表</span>
             <span style="font-size: 0.8rem; font-weight: normal; color: var(--text-muted); margin-left: auto;">
-                置顶文章优先显示
+                置顶优先 · <span id="articlesTotal">共 - 篇</span>
             </span>
         </h2> 
         

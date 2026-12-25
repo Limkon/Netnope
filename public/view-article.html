@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{articleTitle}} - 网络福利资源分享网站</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="description" content="{{articleExcerpt}}">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="{{articleTitle}}">
+    <meta property="og:description" content="{{articleExcerpt}}">
+    <meta name="theme-color" content="#0a0e17">
     <style>
         /* 针对文章详情正文的科技主题专属调优 */
         .note-view-content {
@@ -115,6 +121,7 @@
             <p>🏷️ 分类: <span class="article-category">{{articleCategory}}</span></p>
             <p>📅 发布时间: <span>{{articleCreatedAt}}</span></p>
             <p>🔄 更新于: <span>{{articleUpdatedAt}}</span></p>
+            <p>👁️ 阅读: <span>{{articleViewCount}}</span></p>
         </div>
 
         <!-- 正文展示区域 -->

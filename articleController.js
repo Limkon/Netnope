@@ -10,7 +10,8 @@ const {
     sendBadRequest
 } = require('./responseUtils');
 const path = require('path');
-const fs = require('fs'); 
+const fs = require('fs');
+const { sanitizeHtml, htmlToPlainText } = require('./sanitize');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPLOADS_DIR = storage.UPLOADS_DIR;
@@ -109,25 +110,36 @@ module.exports = {
             }
         }
 
+        // 阅读量: 已发布文章被非作者访客查看时 +1 (作者回访不计数, 避免自刷; 草稿预览不计数)
+        if (article.status === 'published' && article.userId !== sessionUserId) {
+            storage.incrementArticleViews(article.id);
+            const refreshed = storage.findArticleById(article.id);
+            if (refreshed) article.viewCount = refreshed.viewCount;
+        }
+
         const owner = storage.findUserById(article.userId);
         const templateData = {
             ...getNavData(context.session),
             articleTitle: article.title,
-            articleContent: article.content,
+            // 渲染时再过滤一遍 (纵深防御): 历史上未经过滤存入的正文若含脚本, 也不会执行
+            articleContent: sanitizeHtml(article.content),
+            articleExcerpt: htmlToPlainText(article.content, 160),
+            articleViewCount: parseInt(article.viewCount, 10) || 0,
             articleId: article.id,
-            articleCategory: article.category || '未分类', 
+            articleCategory: article.category || '未分类',
             articleOwnerUsername: getDisplayName(owner),
             articleCreatedAt: new Date(article.createdAt).toLocaleString('zh-CN'),
             articleUpdatedAt: new Date(article.updatedAt).toLocaleString('zh-CN'),
-            articleAttachmentPath: article.attachment ? article.attachment.path : null,
+            // encodeURI 让中文/空格文件名在 href 中可安全传递; 服务端以 decodeURIComponent 还原
+            articleAttachmentPath: article.attachment ? encodeURI(article.attachment.path) : null,
             articleAttachmentOriginalName: article.attachment ? article.attachment.originalName : null,
             articleAttachmentSizeKB: article.attachment ? (article.attachment.size / 1024).toFixed(1) : null,
             // 置顶状态注入
             isPinned: !!article.isPinned,
-            // 权限判断
-            canEdit: context.session && context.session.role !== 'anonymous' && 
+            // 权限判断 (管理员同样可以评论: 旧实现把 admin 排除在外, 管理员看不到评论框)
+            canEdit: context.session && context.session.role !== 'anonymous' &&
                      (context.session.role === 'admin' || (context.session.role === 'consultant' && article.userId === sessionUserId)),
-            canComment: context.session && (context.session.role === 'member' || context.session.role === 'consultant' || context.session.role === 'anonymous'),
+            canComment: context.session && (context.session.role === 'member' || context.session.role === 'consultant' || context.session.role === 'admin' || context.session.role === 'anonymous'),
             isAnonymous: (!context.session)
         };
         serveHtmlWithPlaceholders(context.res, path.join(PUBLIC_DIR, 'view-article.html'), templateData);
@@ -195,14 +207,22 @@ module.exports = {
         const startIndex = (validPage - 1) * articlesPerPage;
         const endIndex = startIndex + articlesPerPage;
 
+        const commentCounts = storage.getCommentCounts();
         const paginatedArticles = sortedArticles
             .slice(startIndex, endIndex)
             .map(article => {
                 const owner = storage.findUserById(article.userId);
-                return { 
-                    ...article, 
+                const excerpt = htmlToPlainText(article.content, 300);
+                return {
+                    ...article,
+                    // 列表只下发纯文本摘要, 不下发原始 HTML 正文:
+                    // 减小 payload, 且前端无需把正文塞进 innerHTML 解析 (杜绝列表页预览的 XSS 面)
+                    content: excerpt,
+                    excerpt: excerpt,
                     isPinned: !!article.isPinned,
-                    ownerUsername: getDisplayName(owner) 
+                    viewCount: parseInt(article.viewCount, 10) || 0,
+                    commentCount: commentCounts[article.id] || 0,
+                    ownerUsername: getDisplayName(owner)
                 };
             });
 
@@ -227,7 +247,7 @@ module.exports = {
         if (sessionRole !== 'admin' && !(sessionRole === 'consultant' && article.userId === sessionUserId)) {
             return sendForbidden(context.res, "您无权访问此文章数据。");
         }
-        serveJson(context.res, { ...article, isPinned: !!article.isPinned });
+        serveJson(context.res, { ...article, content: sanitizeHtml(article.content), isPinned: !!article.isPinned });
     },
 
     // API: 创建文章
@@ -252,7 +272,7 @@ module.exports = {
         const newArticleData = { 
             userId: context.session.userId, 
             title: title.trim(), 
-            content: content, 
+            content: sanitizeHtml(content), 
             category: category ? category.trim() : '未分类',
             status: status,
             attachment: null,
@@ -266,7 +286,7 @@ module.exports = {
                 catch (e) { return sendError(context.res, "处理附件时发生错误 (目录创建失败)。");}
             }
             const uniqueFilenameForStorage = sanitizeAndMakeUniqueFilename(attachmentFile.filename, context.session.userId);
-            const attachmentRelativePath = path.join(context.session.userId, uniqueFilenameForStorage);
+            const attachmentRelativePath = `${context.session.userId}/${uniqueFilenameForStorage}`;
             const attachmentFullPath = path.join(UPLOADS_DIR, attachmentRelativePath);
             try {
                 fs.writeFileSync(attachmentFullPath, attachmentFile.content);
@@ -314,7 +334,7 @@ module.exports = {
             id: articleId, 
             userId: existingArticle.userId, 
             title: title.trim(), 
-            content: content, 
+            content: sanitizeHtml(content), 
             category: category ? category.trim() : existingArticle.category,
             status: status || existingArticle.status,
             attachment: existingArticle.attachment,
@@ -342,7 +362,7 @@ module.exports = {
                 catch (e) { return sendError(context.res, "处理附件时发生错误 (目录创建失败)。"); }
             }
             const uniqueFilenameForStorage = sanitizeAndMakeUniqueFilename(attachmentFile.filename, existingArticle.userId);
-            const attachmentRelativePath = path.join(existingArticle.userId, uniqueFilenameForStorage);
+            const attachmentRelativePath = `${existingArticle.userId}/${uniqueFilenameForStorage}`;
             const attachmentFullPath = path.join(UPLOADS_DIR, attachmentRelativePath);
             try {
                 fs.writeFileSync(attachmentFullPath, attachmentFile.content);
