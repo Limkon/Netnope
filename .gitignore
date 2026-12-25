@@ -1,0 +1,13 @@
+# 运行时数据 (由 server.js 自动创建, 切勿提交: 含用户密码哈希与流量日志)
+data/
+uploads/
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+
+# 系统与编辑器杂项
+.DS_Store
+*.log
+*.tmp

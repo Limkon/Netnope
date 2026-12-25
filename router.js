@@ -7,11 +7,30 @@ const { authenticate } = require('./auth');
 const userController = require('./userController');
 const articleController = require('./articleController'); 
 const commentController = require('./commentController'); 
-const { serveStaticFile, sendNotFound, redirect, sendForbidden, sendError, sendBadRequest, serveHtmlWithPlaceholders, sendUnauthorized } = require('./responseUtils');
+const { serveStaticFile, serveJson, sendNotFound, redirect, sendForbidden, sendError, sendBadRequest, serveHtmlWithPlaceholders, sendUnauthorized, isInsideDir } = require('./responseUtils');
 const storage = require('./storage');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPLOADS_DIR = storage.UPLOADS_DIR;
+
+// 已知页面路由 (用于区分「未登录跳登录页」与「路径不存在返回 404」)
+const KNOWN_PAGE_PATHS = new Set([
+    '/', '/index.html', '/login', '/register', '/logout', '/management',
+    '/change-password', '/article/view', '/article/new', '/article/edit',
+    '/admin/users', '/admin/stats', '/robots.txt', '/sitemap.xml', '/feed.xml'
+]);
+
+// 页面导航的友好 404: API 请求仍返回 JSON, 浏览器请求返回带样式的页面
+function serveNotFoundPage(req, res, pathname) {
+    const acceptsHtml = (req.headers.accept || '').includes('text/html');
+    if (!pathname.startsWith('/api/') && acceptsHtml) {
+        return serveHtmlWithPlaceholders(res, path.join(PUBLIC_DIR, '404.html'), {
+            username: '访客', userRole: 'anonymous', userId: '',
+            requestedPath: pathname
+        }, 404);
+    }
+    return sendNotFound(res, `请求的路径 ${pathname} 未找到。`);
+}
 
 // (parseMultipartFormData 函数保持不变)
 function parseMultipartFormData(rawBuffer, contentTypeHeader) {
@@ -103,14 +122,37 @@ module.exports = {
             }
         }
 
+        // CSRF 纵深防御: 变更请求若带 Origin, 必须与 Host 同源 (SameSite=Lax 之外再加一层)
+        if (method !== 'GET' && method !== 'HEAD' && headers.origin) {
+            let originHost = null;
+            try { originHost = new URL(headers.origin).host; } catch (e) { /* 非法 Origin 直接拒绝 */ }
+            if (!originHost || originHost !== headers.host) {
+                return sendForbidden(res, "跨源请求已被拒绝。");
+            }
+        }
+
         const context = { req, res, pathname, method, query, files, body, rawBuffer, session: null };
         context.session = authenticate(req);
 
-        // --- 静态文件路由 (CSS, JS, Uploads) (无修改) ---
+        // --- 健康检查 (部署探针, 无需鉴权, 不计入流量统计) ---
+        if (pathname === '/healthz' && method === 'GET') {
+            return serveJson(res, {
+                status: 'ok',
+                uptimeSeconds: Math.floor(process.uptime()),
+                totalViews: storage.getTrafficStats().totalViews
+            });
+        }
+
+        // --- favicon (浏览器默认请求 /favicon.ico, 复用站点 SVG 图标) ---
+        if (pathname === '/favicon.ico' && method === 'GET') {
+            return serveStaticFile(res, path.join(PUBLIC_DIR, 'favicon.svg'));
+        }
+
+        // --- 静态文件路由 (CSS, JS, Uploads) ---
         if (method === 'GET') {
             if (pathname.startsWith('/css/') || pathname.startsWith('/js/')) {
                 const staticFilePath = path.join(PUBLIC_DIR, pathname);
-                if (path.resolve(staticFilePath).startsWith(path.resolve(PUBLIC_DIR))) return serveStaticFile(res, staticFilePath);
+                if (isInsideDir(PUBLIC_DIR, staticFilePath)) return serveStaticFile(res, staticFilePath);
                 else return sendForbidden(res, "禁止访问此路径的静态资源。");
             }
             if (pathname.startsWith('/uploads/')) {
@@ -118,9 +160,14 @@ module.exports = {
                 if (!context.session) {
                     return sendForbidden(res, "您需要登录或启用匿名访问才能下载附件。");
                 }
-                const requestedFileRelativePath = decodeURIComponent(pathname.substring('/uploads/'.length));
+                let requestedFileRelativePath;
+                try {
+                    requestedFileRelativePath = decodeURIComponent(pathname.substring('/uploads/'.length));
+                } catch (e) {
+                    return sendBadRequest(res, "附件路径编码错误。");
+                }
                 const fullPath = path.join(UPLOADS_DIR, requestedFileRelativePath);
-                if (!path.resolve(fullPath).startsWith(path.resolve(UPLOADS_DIR))) {
+                if (!isInsideDir(UPLOADS_DIR, fullPath)) {
                     return sendForbidden(res, "禁止访问此文件路径！");
                 }
                 if (!fs.existsSync(fullPath)) {
@@ -136,11 +183,15 @@ module.exports = {
             }
         }
 
-        // --- 流量统计 (无修改) ---
-        if (pathname !== '/favicon.ico' && !pathname.startsWith('/api/')) {
+        // --- 流量统计 ---
+        if (pathname !== '/favicon.ico' && pathname !== '/healthz' && !pathname.startsWith('/api/')) {
             storage.logTraffic(req, parsedUrl);
         }
 
+        // --- SEO / 订阅 (公开) ---
+        if (pathname === '/robots.txt' && method === 'GET') return articleController.getRobots(context);
+        if (pathname === '/sitemap.xml' && method === 'GET') return articleController.getSitemap(context);
+        if (pathname === '/feed.xml' && method === 'GET') return articleController.getFeed(context);
         // --- 公共 API 路由 (无修改) ---
         if (pathname === '/api/stats' && method === 'GET') {
             return userController.getPublicSiteStats(context);
@@ -152,6 +203,12 @@ module.exports = {
         if (pathname === '/register' && method === 'GET') return userController.getRegisterPage(context);
         if (pathname === '/api/users/register' && method === 'POST') return userController.registerUser(context);
         if (pathname === '/article/view' && method === 'GET') return articleController.getArticleViewPage(context); 
+
+        // --- 未知页面路径: 直接友好 404 (不要让未登录用户被跳到登录页后丢失原路径语义) ---
+        if (method === 'GET' && !pathname.startsWith('/api/') && !pathname.startsWith('/css/') &&
+            !pathname.startsWith('/js/') && !pathname.startsWith('/uploads/') && !KNOWN_PAGE_PATHS.has(pathname)) {
+            return serveNotFoundPage(req, res, pathname);
+        }
 
         // --- 匿名用户路由 (*** 此处修改 ***) ---
         if (context.session && context.session.role === 'anonymous') {
@@ -201,6 +258,7 @@ module.exports = {
         if (pathname === '/api/users/me/password' && method === 'POST') return userController.changeOwnPassword(context);
         if ((pathname === '/' || pathname === '/index.html') && method === 'GET') return articleController.getArticlesPage(context);
         if (pathname === '/management' && method === 'GET') return userController.getManagementPage(context);
+        if (pathname === '/api/management/overview' && method === 'GET') return articleController.getManagementOverview(context);
         if (pathname === '/api/articles' && method === 'GET') return articleController.getAllArticles(context);
         if (pathname === '/api/articles' && method === 'POST') return articleController.createArticle(context); 
         if (pathname.startsWith('/api/articles/') && !pathname.includes('/comments') && method === 'GET') return articleController.getArticleById(context); 
@@ -227,6 +285,7 @@ module.exports = {
             if (pathname.startsWith('/api/admin/users/') && method === 'DELETE') return userController.deleteUserByAdmin(context);
             if (pathname === '/api/admin/settings' && method === 'GET') return userController.getSiteSettings(context);
             if (pathname === '/api/admin/settings' && method === 'POST') return userController.updateSiteSettings(context);
+            if (pathname === '/api/admin/categories/rename' && method === 'POST') return articleController.renameCategory(context);
             if (pathname.startsWith('/api/admin/articles/') && pathname.endsWith('/pin') && method === 'PUT') {
                 return articleController.toggleArticlePinStatus(context);
             }
@@ -245,6 +304,6 @@ module.exports = {
             }
         }
 
-        return sendNotFound(res, `请求的路径 ${pathname} 未找到。`);
+        return serveNotFoundPage(req, res, pathname);
     }
 };

@@ -99,51 +99,12 @@ fi
 echo "🧩 当前使用 Node: $(which node) (版本: $(node -v))"
 echo "🧩 当前使用 npm: $(which npm) (版本: $(npm -v))"
 
-# 创建最小 package.json（如果不存在）
-if [ ! -f "$PROJECT_DIR/package.json" ]; then
-    echo "📝 $PROJECT_DIR/package.json 未找到，创建空的 package.json。"
-    echo "{}" > "$PROJECT_DIR/package.json"
-else
-    echo "👍 $PROJECT_DIR/package.json 已存在。"
-fi
+# 本项目零第三方依赖 (全部使用 Node.js 内置模块), 无需 npm install。
+echo "✅ 依赖检查完成: 本项目无第三方依赖, 直接运行 node server.js 即可启动。"
 
-# 安装依赖
-echo "📦 安装依赖..."
-# 使用 --save-dev 或 --save-prod 根据需要将依赖项添加到 package.json 中，
-# 如果仓库中的 package.json 已包含这些依赖, 单独执行 npm install 即可
-# 这里按原脚本逻辑逐个安装，并假设它们是生产依赖
-# 如果 package.json 已经存在且包含依赖， `npm install` 就足够了。
-# 这个显式安装会添加它们到 package.json (如果它是空的或者没有这些依赖)
-if npm install axios express ws cookie-parser body-parser http-proxy-middleware; then
-    echo "✅ 依赖安装成功。"
-else
-    echo "❌ 依赖安装过程中发生错误。"
-    exit 1 # npm install 失败时脚本会因 set -e 退出，这里显式退出确保清晰
-fi
-
-# 获取 node 的绝对路径，用于开机启动项
-NODE_EXEC_PATH=$(command -v node)
-if [ -z "$NODE_EXEC_PATH" ]; then
-    echo "❌ 致命错误：无法找到 node 执行路径，即使之前检查通过。这不应该发生。"
-    exit 1
-fi
-
-# 创建开机启动项
-mkdir -p "$HOME/.config/autostart"
-AUTOSTART_FILE="$HOME/.config/autostart/tcr-startup.desktop"
-echo "🚀 创建开机启动项: $AUTOSTART_FILE"
-cat > "$AUTOSTART_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Exec=bash -c "cd $PROJECT_DIR && $NODE_EXEC_PATH server.js"
-Hidden=false
-NoDisplay=false
-X-GNOME-Autostart-enabled=true
-Name=Chatroom Server
-Comment=Start liuyanshi Server automatically
-EOF
-chmod +x "$AUTOSTART_FILE" # 确保 desktop 文件可执行（某些桌面环境可能需要）
-
-echo "✅ 项目安装完成！系统重启后将自动启动服务器。"
-echo "   请检查 $AUTOSTART_FILE 的内容。"
-echo "   手动启动服务器: cd $PROJECT_DIR && npm start"
+echo ""
+echo "🚀 安装完成！启动方式:"
+echo "   cd $PROJECT_DIR && node server.js"
+echo "   (alwaysdata 空间请在面板 Command 中填写: node server.js)"
+echo "   默认访问: http://localhost:8100 (可用环境变量 PORT/HOST 修改)"
+echo "   初始管理员: admin / admin (首次登录后请立即在管理中心改密)"

@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{articleTitle}} - 网络福利资源分享网站</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="description" content="{{articleExcerpt}}">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="{{articleTitle}}">
+    <meta property="og:description" content="{{articleExcerpt}}">
+    <meta name="theme-color" content="#0a0e17">
+    <link rel="canonical" href="{{canonicalUrl}}">
+    <meta property="og:url" content="{{canonicalUrl}}">
+    <script type="application/ld+json">{{{jsonLd}}}</script>
     <style>
         /* 针对文章详情正文的科技主题专属调优 */
         .note-view-content {
@@ -115,6 +124,7 @@
             <p>🏷️ 分类: <span class="article-category">{{articleCategory}}</span></p>
             <p>📅 发布时间: <span>{{articleCreatedAt}}</span></p>
             <p>🔄 更新于: <span>{{articleUpdatedAt}}</span></p>
+            <p>👁️ 阅读: <span>{{articleViewCount}}</span></p>
         </div>
 
         <!-- 正文展示区域 -->
@@ -144,6 +154,8 @@
             {{/if}} 
         </div>
 
+        <nav class="prev-next">{{{prevArticleHtml}}}<span></span>{{{nextArticleHtml}}}</nav>
+        <section class="related-section"><h3>相关文章</h3>{{{relatedArticlesHtml}}}</section>
         <!-- 互动评论区 -->
         <div id="commentsContainer" class="comments-section">
             <h3 style="color: #fff; margin-top: 0; font-size: 1.3rem;">💬 评论交流区</h3>

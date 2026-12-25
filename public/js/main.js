@@ -1,14 +1,37 @@
 // public/js/main.js - 客户端 JavaScript 逻辑 (网密度色彩 & 全功能增强版)
 
 // --- 全局变量 ---
-let currentUsernameGlobal = '访客'; 
-let currentUserRoleGlobal = 'anonymous'; 
-let currentAdminIdGlobal = ''; 
-let currentUserIdGlobal = ''; 
-let savedRange = null; 
+let currentUsernameGlobal = '访客';
+let currentUserRoleGlobal = 'anonymous';
+let currentAdminIdGlobal = '';
+let currentUserIdGlobal = '';
+let savedRange = null;
 let currentArticleListPage = 1;
 let currentArticleListSearch = '';
 let currentArticleListCategory = 'all';
+let currentArticleListSort = 'latest';
+
+// 页脚年份自动更新 (静态 HTML 中的年份仅作无 JS 时的兜底)
+document.addEventListener('DOMContentLoaded', () => {
+    const footer = document.getElementById('copyrightFooter');
+    if (footer) footer.textContent = `© ${new Date().getFullYear()} 网络福利资源分享网站。`;
+});
+function splitCategoriesClient(category) {
+    const seen = new Set(); const out = [];
+    for (const part of String(category || '').split(/[,，、;；]/)) {
+        const name = part.trim();
+        if (name && !seen.has(name)) { seen.add(name); out.push(name); }
+    }
+    return out;
+}
+function truncatePreview(text, maxLength) {
+    if (text.length <= maxLength) return text;
+    let cut = text.slice(0, maxLength);
+    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+    const boundary = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'), cut.lastIndexOf('. '), cut.lastIndexOf(' '));
+    if (boundary >= Math.floor(maxLength * 0.6)) cut = cut.slice(0, boundary + 1);
+    return cut.replace(/[\s,，、;；:：]+$/, '') + '…';
+}
 
 // --- 通用通讯与提示函数 ---
 async function fetchData(url, options = {}) {
@@ -42,12 +65,12 @@ async function fetchData(url, options = {}) {
     } catch (error) {
         console.error('Fetch API 调用失败:', error);
         const messageToDisplay = error.message || '与服务器通讯时发生错误。';
-        let msgElementId = 'globalMessageArea'; 
-        if (document.getElementById('formMessage')) msgElementId = 'formMessage'; 
-        if (document.getElementById('adminMessages')) msgElementId = 'adminMessages'; 
-        if (document.getElementById('registerMessage')) msgElementId = 'registerMessage'; 
+        let msgElementId = 'globalMessageArea';
+        if (document.getElementById('formMessage')) msgElementId = 'formMessage';
+        if (document.getElementById('adminMessages')) msgElementId = 'adminMessages';
+        if (document.getElementById('registerMessage')) msgElementId = 'registerMessage';
         if (document.getElementById('changePasswordMessage')) msgElementId = 'changePasswordMessage';
-        if (document.getElementById('commentMessage')) msgElementId = 'commentMessage'; 
+        if (document.getElementById('commentMessage')) msgElementId = 'commentMessage';
         if (document.getElementById('statsMessageArea')) msgElementId = 'statsMessageArea';
         displayMessage(messageToDisplay, 'error', msgElementId);
         return null;
@@ -81,7 +104,7 @@ function setupNavigation(username, role, userId) {
     currentUserIdGlobal = isValidUserId ? userId : '';
 
     const navContainer = document.getElementById('mainNav');
-    const usernameDisplaySpan = document.getElementById('usernameDisplay'); 
+    const usernameDisplaySpan = document.getElementById('usernameDisplay');
     if (usernameDisplaySpan) {
         usernameDisplaySpan.textContent = escapeHtml(currentUsernameGlobal);
     }
@@ -147,7 +170,7 @@ async function handleLogout() {
         window.location.href = '/login?logged_out=true';
     } catch (error) {
         console.error('登出请求错误:', error);
-        window.location.href = '/login'; 
+        window.location.href = '/login';
     }
 }
 
@@ -166,18 +189,18 @@ async function loadPublicStats() {
 async function loadDetailedStats() {
     displayMessage('正在加载详细统计... (网密度日志计算中)', 'info', 'statsMessageArea');
     const data = await fetchData('/api/admin/stats');
-    
+
     if (!data) {
         displayMessage('加载统计失败。', 'error', 'statsMessageArea');
         return;
     }
-    
+
     displayMessage('', 'info', 'statsMessageArea');
 
     const totalCachedEl = document.getElementById('stats-total-views-cached');
     const totalLogEl = document.getElementById('stats-total-views-log');
     const uniqueEl = document.getElementById('stats-unique-visitors');
-    
+
     if (totalCachedEl) totalCachedEl.textContent = (data.cachedTotalViews || 0).toLocaleString('zh-CN');
     if (totalLogEl) totalLogEl.textContent = (data.totalViewsLog || 0).toLocaleString('zh-CN');
     if (uniqueEl) uniqueEl.textContent = (data.uniqueVisitors || 0).toLocaleString('zh-CN');
@@ -186,7 +209,7 @@ async function loadDetailedStats() {
         const listElement = document.getElementById(elementId);
         const titleElement = document.getElementById(titleElementId);
         if (!listElement) return;
-        
+
         const entries = Object.entries(dataObject || {});
         if (entries.length === 0) {
             listElement.innerHTML = '<li>暂无数据记录。</li>';
@@ -199,12 +222,12 @@ async function loadDetailedStats() {
             li.innerHTML = `<span>${escapeHtml(key)}</span> <span class="count">${value.toLocaleString('zh-CN')}</span>`;
             listElement.appendChild(li);
         });
-        
+
         if (titleElement) {
             titleElement.textContent = `${titlePrefix} (Top ${entries.length})`;
         }
     };
-    
+
     renderList('stats-by-page-list', data.byPage, 'stats-by-page-title', '按页面浏览');
     renderList('stats-by-date-list', data.byDate, 'stats-by-date-title', '按日期浏览');
     renderList('stats-by-referrer-list', data.byReferrer, 'stats-by-referrer-title', '按来源');
@@ -245,16 +268,16 @@ function renderPagination(totalPages, currentPage, searchTerm, category) {
         a.className = 'pagination-link';
         a.textContent = pageText;
         if (!isDisabled && !isActive && pageNumber) {
-            a.href = '#'; 
+            a.href = '#';
             a.dataset.page = pageNumber;
             a.addEventListener('click', (e) => {
                 e.preventDefault();
-                currentArticleListPage = pageNumber; 
+                currentArticleListPage = pageNumber;
                 loadArticles(searchTerm, pageNumber, category);
             });
         } else {
             a.href = '#';
-            a.onclick = (e) => e.preventDefault(); 
+            a.onclick = (e) => e.preventDefault();
         }
         li.appendChild(a);
         return li;
@@ -285,26 +308,67 @@ function renderPagination(totalPages, currentPage, searchTerm, category) {
     paginationContainer.appendChild(ul);
 }
 
-async function loadArticles(searchTerm = '', page = 1, category = 'all') { 
-    const articlesContainer = document.getElementById('articlesContainer'); 
+function renderCategoryChips(categories, counts, selected, searchTerm) {
+    const el = document.getElementById('categoryChips'); if (!el) return;
+    el.innerHTML = '';
+    const mk = (label, value) => { const b=document.createElement('button'); b.type='button';
+        b.className='category-chip'+(selected===value?' active':''); b.textContent=label;
+        b.addEventListener('click',()=>loadArticles(searchTerm||'',1,value)); el.appendChild(b); };
+    mk('全部','all');
+    categories.forEach(c=>mk(`${c} (${counts[c]||0})`, c));
+}
+function renderSidebarList(id, items) {
+    const el=document.getElementById(id); if(!el) return;
+    el.innerHTML='';
+    if(!items||!items.length){ el.innerHTML='<li>暂无文章</li>'; return; }
+    items.forEach(a=>{ const li=document.createElement('li');
+        const link=document.createElement('a'); link.href=`/article/view?id=${encodeURIComponent(a.id)}`; link.textContent=a.title;
+        const meta=document.createElement('span'); meta.textContent=` 👁️ ${Number(a.viewCount)||0}`;
+        li.append(link,meta); el.appendChild(li); });
+}
+async function loadManagementOverview() {
+    const el=document.getElementById('mgmtOverview'); if(!el) return;
+    const data=await fetchData('/api/management/overview');
+    if(!data||!data.counts){ el.textContent='概览加载失败。'; return; }
+    const c=data.counts;
+    el.innerHTML=`<div class="overview-stats"><span>文章 <strong>${c.total}</strong></span><span>已发布 <strong>${c.published}</strong></span><span>草稿 <strong>${c.draft}</strong></span><span>总阅读 <strong>${c.views}</strong></span>${c.users!=null?`<span>用户 <strong>${c.users}</strong></span>`:''}</div>`+
+      `<p>${Object.entries(data.categoryCounts||{}).map(([k,v])=>`<span class="article-category">${escapeHtml(k)} (${v})</span>`).join(' ')||'暂无分类'}</p>`;
+    renderSidebarList('mgmtRecent', data.recentArticles);
+    if (data.role==='admin' && !document.getElementById('renameCategoryBtn')) {
+        const btn=document.createElement('button'); btn.id='renameCategoryBtn'; btn.className='button-action'; btn.textContent='重命名分类';
+        btn.addEventListener('click', async () => {
+            const from=prompt('要重命名的分类名'); if(!from) return;
+            const to=prompt(`将「${from}」重命名为`); if(!to) return;
+            const r=await fetchData('/api/admin/categories/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})});
+            alert(r?.message||'操作失败'); loadManagementOverview();
+        });
+        el.appendChild(btn);
+    }
+}
+async function loadArticles(searchTerm = '', page = 1, category = 'all', sort = currentArticleListSort) {
+    const articlesContainer = document.getElementById('articlesContainer');
     const globalMessageArea = document.getElementById('globalMessageArea');
     const clearSearchButton = document.getElementById('clearSearchButton');
 
     currentArticleListPage = page;
     currentArticleListSearch = searchTerm;
     currentArticleListCategory = category;
+    currentArticleListSort = sort || 'latest';
 
     if (globalMessageArea) displayMessage('', 'info', 'globalMessageArea');
     if (!articlesContainer) return;
 
-    articlesContainer.innerHTML = '<p style="text-align: center; color: var(--cyber-cyan); padding: 30px;">⚡ 正在加载文章列表中...</p>'; 
+    articlesContainer.innerHTML = '<p style="text-align: center; color: var(--cyber-cyan); padding: 30px;">⚡ 正在加载文章列表中...</p>';
 
     const params = new URLSearchParams();
     if (searchTerm) params.set('search', searchTerm);
     if (page > 1) params.set('page', page);
     if (category && category !== 'all') params.set('category', category);
+    if (currentArticleListSort && currentArticleListSort !== 'latest') params.set('sort', currentArticleListSort);
 
-    const apiUrl = `/api/articles?${params.toString()}`; 
+    const apiUrl = `/api/articles?${params.toString()}`;
+    try { const u=new URLSearchParams(); if(searchTerm)u.set('search',searchTerm); if(category&&category!=='all')u.set('category',category); if(currentArticleListSort!=='latest')u.set('sort',currentArticleListSort); if(page>1)u.set('page',page);
+      history.replaceState(null,'', u.toString()?`/?${u}`:'/'); } catch(e){}
     const data = await fetchData(apiUrl);
 
     const paginationContainer = document.getElementById('paginationContainer');
@@ -318,7 +382,13 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
 
     if (data.categories) {
         renderCategoryFilter(data.categories, category);
+        renderCategoryChips(data.categories, data.categoryCounts || {}, category, searchTerm);
     }
+    renderSidebarList('popularList', data.popularArticles);
+    renderSidebarList('latestList', data.latestArticles);
+
+    const totalEl = document.getElementById('articlesTotal');
+    if (totalEl) totalEl.textContent = `共 ${data.totalArticles != null ? data.totalArticles : 0} 篇`;
 
     const articles = Array.isArray(data.articles) ? data.articles : [];
     if (articles.length === 0) {
@@ -342,7 +412,7 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
         const li = document.createElement('li');
         li.className = 'note-item';
         li.id = `article-${article.id}`;
-        
+
         // 置顶样式标记
         if (article.isPinned) {
             li.classList.add('pinned');
@@ -354,10 +424,16 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
         }
 
         let titleHtml = escapeHtml(article.title);
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = article.content; 
-        const textContentForPreview = tempDiv.textContent || tempDiv.innerText || ""; 
-        let contentPreviewHtml = escapeHtml(textContentForPreview.substring(0, 160) + (textContentForPreview.length > 160 ? '...' : ''));
+        let textContentForPreview = '';
+        if (typeof article.excerpt === 'string' && article.excerpt) {
+            // 服务端下发的纯文本摘要, 直接以纯文本使用, 无需也不应再走 innerHTML 解析
+            textContentForPreview = article.excerpt;
+        } else {
+            const tempDiv = document.createElement("div");
+            tempDiv.innerHTML = article.content || '';
+            textContentForPreview = tempDiv.textContent || tempDiv.innerText || '';
+        }
+        let contentPreviewHtml = escapeHtml(truncatePreview(textContentForPreview, 160));
 
         if (searchTerm) {
             try {
@@ -370,22 +446,22 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
         }
 
         let attachmentHtml = '';
-        if (article.attachment && article.attachment.path) { 
+        if (article.attachment && article.attachment.path) {
             const attachmentUrl = `/uploads/${encodeURIComponent(article.attachment.path)}`;
             attachmentHtml = `<div class="note-attachment">📎 附件: <a href="${attachmentUrl}" target="_blank" title="下载 ${escapeHtml(article.attachment.originalName)}">${escapeHtml(article.attachment.originalName)}</a></div>`;
         }
 
         // 管理按钮权限
         let actionsHtml = '';
-        const canManageArticle = (currentUserRoleGlobal === 'admin') || 
+        const canManageArticle = (currentUserRoleGlobal === 'admin') ||
                                  (currentUserRoleGlobal === 'consultant' && article.userId === currentUserIdGlobal);
 
-        if (canManageArticle) { 
+        if (canManageArticle) {
             const pinActionButton = (currentUserRoleGlobal === 'admin') ? `
-                <button 
-                    class="button-action" 
-                    style="background: ${article.isPinned ? 'linear-gradient(135deg, #ffb703, #fb8500)' : 'rgba(255,255,255,0.1)'}; 
-                           border-color: ${article.isPinned ? '#ffb703' : 'rgba(255,255,255,0.2)'}; 
+                <button
+                    class="button-action"
+                    style="background: ${article.isPinned ? 'linear-gradient(135deg, #ffb703, #fb8500)' : 'rgba(255,255,255,0.1)'};
+                           border-color: ${article.isPinned ? '#ffb703' : 'rgba(255,255,255,0.2)'};
                            color: ${article.isPinned ? '#0b0f19' : '#fff'}; font-weight: bold;"
                     onclick="togglePinStatus('${article.id}', ${article.isPinned})">
                     ${article.isPinned ? '★ 取消置顶' : '☆ 置顶文章'}
@@ -401,7 +477,7 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
         }
 
         const titleLink = `<a href="/article/view?id=${article.id}" class="note-title-link">${titleHtml}</a>`;
-        const categoryHtml = article.category ? `<span class="article-category">🏷️ ${escapeHtml(article.category)}</span>` : '';
+        const categoryHtml = splitCategoriesClient(article.category).map(c => `<span class="article-category">🏷️ ${escapeHtml(c)}</span>`).join(' ');
         const pinBadgeHtml = article.isPinned ? ` <span class="article-pinned-badge">★ 置顶推荐</span>` : '';
 
         li.innerHTML = `
@@ -411,6 +487,8 @@ async function loadArticles(searchTerm = '', page = 1, category = 'all') {
                     ${categoryHtml}
                     ${ownerInfo}
                     <span>更新于: ${new Date(article.updatedAt).toLocaleString('zh-CN')}</span>
+                    <span title="阅读量">👁️ ${Number(article.viewCount) || 0}</span>
+                    <span title="评论数">💬 ${Number(article.commentCount) || 0}</span>
                 </div>
                 <div class="note-content-preview">${contentPreviewHtml}</div>
                 ${attachmentHtml}
@@ -442,7 +520,7 @@ async function togglePinStatus(articleId, isCurrentlyPinned) {
     isTogglingPin = true;
     displayMessage(`正在${actionText}文章...`, 'info', 'globalMessageArea');
 
-    const result = await fetchData(`/api/admin/articles/${articleId}/pin`, { 
+    const result = await fetchData(`/api/admin/articles/${articleId}/pin`, {
         method: 'PUT'
     });
 
@@ -453,12 +531,13 @@ async function togglePinStatus(articleId, isCurrentlyPinned) {
     isTogglingPin = false;
 }
 
-async function deleteArticle(articleId, articleTitle) { 
+async function deleteArticle(articleId, articleTitle) {
     if (!confirm(`您确定要删除文章 "${articleTitle}" 吗？此操作将连带删除附件与全部评论，且无法恢复。`)) return;
-    const result = await fetchData(`/api/articles/${articleId}`, { method: 'DELETE' }); 
+    const result = await fetchData(`/api/articles/${articleId}`, { method: 'DELETE' });
     if (result && result.message) {
         displayMessage(result.message, 'success', 'globalMessageArea');
-        loadArticles(currentArticleListSearch, currentArticleListPage, currentArticleListCategory); 
+        loadArticles(currentArticleListSearch, currentArticleListPage, currentArticleListCategory, currentArticleListSort);
+        document.addEventListener('keydown',e=>{ if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')){ e.preventDefault(); searchInput?.focus(); } });
     }
 }
 
@@ -481,12 +560,12 @@ function initializeRichTextEditor() {
 
     function restoreSelection(range) {
         if (range) {
-            contentArea.focus(); 
+            contentArea.focus();
             const selection = window.getSelection();
             selection.removeAllRanges();
             selection.addRange(range);
         } else {
-            contentArea.focus(); 
+            contentArea.focus();
         }
     }
 
@@ -507,7 +586,7 @@ function initializeRichTextEditor() {
         if (targetButton) {
             event.preventDefault();
             const command = targetButton.dataset.command;
-            restoreSelection(savedRange); 
+            restoreSelection(savedRange);
             if (command === 'createLink') {
                 const selection = window.getSelection();
                 let defaultUrl = 'https://';
@@ -520,17 +599,17 @@ function initializeRichTextEditor() {
                         defaultUrl = parentNode.getAttribute('href') || 'https://';
                     }
                 }
-                savedRange = saveSelection(); 
+                savedRange = saveSelection();
                 const url = prompt('请输入链接网址:', defaultUrl);
-                contentArea.focus(); 
+                contentArea.focus();
                 restoreSelection(savedRange);
                 if (url && url.trim() !== "" && url.trim().toLowerCase() !== 'https://') {
                     document.execCommand('createLink', false, url.trim());
                 }
             } else {
-                document.execCommand(command, false, null); 
+                document.execCommand(command, false, null);
             }
-            savedRange = saveSelection(); 
+            savedRange = saveSelection();
         }
     });
 
@@ -551,20 +630,20 @@ function initializeRichTextEditor() {
     }
 
     if (foreColorPicker) {
-        foreColorPicker.addEventListener('input', (event) => { 
-            restoreSelection(savedRange); 
+        foreColorPicker.addEventListener('input', (event) => {
+            restoreSelection(savedRange);
             document.execCommand('foreColor', false, event.target.value);
         });
-        foreColorPicker.addEventListener('change', (event) => { 
-            restoreSelection(savedRange); 
+        foreColorPicker.addEventListener('change', (event) => {
+            restoreSelection(savedRange);
             document.execCommand('foreColor', false, event.target.value);
-            savedRange = saveSelection(); 
+            savedRange = saveSelection();
         });
     }
 
     if (insertLocalImageButton && imageUploadInput) {
         insertLocalImageButton.addEventListener('click', () => {
-            savedRange = saveSelection(); 
+            savedRange = saveSelection();
             imageUploadInput.click();
         });
         imageUploadInput.addEventListener('change', (event) => {
@@ -572,12 +651,12 @@ function initializeRichTextEditor() {
             if (file && file.type.startsWith('image/')) {
                 const reader = new FileReader();
                 reader.onload = (e) => {
-                    restoreSelection(savedRange); 
+                    restoreSelection(savedRange);
                     document.execCommand('insertImage', false, e.target.result);
-                    savedRange = saveSelection(); 
+                    savedRange = saveSelection();
                 };
                 reader.readAsDataURL(file);
-                imageUploadInput.value = ''; 
+                imageUploadInput.value = '';
             } else if (file) {
                 alert('请选择有效的图片文件。');
             }
@@ -585,7 +664,7 @@ function initializeRichTextEditor() {
     }
 }
 
-function setupArticleForm() { 
+function setupArticleForm() {
     const articleForm = document.getElementById('articleForm');
     const richContent = document.getElementById('richContent');
     const hiddenContent = document.getElementById('hiddenContent');
@@ -594,15 +673,15 @@ function setupArticleForm() {
     if (articleForm && richContent && hiddenContent && saveButton) {
         articleForm.addEventListener('submit', async (event) => {
             event.preventDefault();
-            if (isSubmittingNote) return; 
+            if (isSubmittingNote) return;
             isSubmittingNote = true;
-            saveButton.disabled = true; 
+            saveButton.disabled = true;
             saveButton.textContent = '保存中...';
 
             hiddenContent.value = richContent.innerHTML;
             const formData = new FormData(articleForm);
             if (!formData.has('content') || formData.get('content') === '') {
-                 formData.set('content', richContent.innerHTML); 
+                 formData.set('content', richContent.innerHTML);
             }
 
             // 处理置顶参数
@@ -626,21 +705,21 @@ function setupArticleForm() {
                 }
             }
             isSubmittingNote = false;
-            saveButton.disabled = false; 
+            saveButton.disabled = false;
             saveButton.textContent = '保存文章';
         });
     }
 }
 
-async function loadArticleForEditing(articleId) { 
-    const article = await fetchData(`/api/articles/${articleId}`); 
+async function loadArticleForEditing(articleId) {
+    const article = await fetchData(`/api/articles/${articleId}`);
     const saveButton = document.getElementById('saveArticleButton');
     if (article) {
         document.getElementById('title').value = article.title;
         document.getElementById('richContent').innerHTML = article.content;
-        document.getElementById('category').value = article.category || ''; 
+        document.getElementById('category').value = article.category || '';
         document.getElementById('status').value = article.status || 'draft';
-        
+
         const isPinnedCheckbox = document.getElementById('isPinned');
         if (isPinnedCheckbox) {
             isPinnedCheckbox.checked = !!article.isPinned;
@@ -731,7 +810,7 @@ async function setupCommentForm(articleId) {
 
         if (result && result.id) {
             displayMessage('评论成功！', 'success', 'commentMessage');
-            contentInput.value = ''; 
+            contentInput.value = '';
             await loadComments(articleId);
         } else if (result && result.message) {
             displayMessage(result.message, 'error', 'commentMessage');
@@ -752,7 +831,7 @@ async function deleteComment(commentId) {
 }
 
 // --- 管理员专属用户与配置 ---
-async function loadUsersForAdmin(currentAdminId) { 
+async function loadUsersForAdmin(currentAdminId) {
     const userListUl = document.getElementById('userList');
     if (!userListUl) return;
     userListUl.innerHTML = '<li>正在加载用户列表中...</li>';
@@ -779,11 +858,11 @@ async function loadUsersForAdmin(currentAdminId) {
 
         const actionsDiv = document.createElement('div');
         actionsDiv.className = 'user-item-actions';
-        if (user.id !== currentAdminId) { 
+        if (user.id !== currentAdminId) {
             const resetPassButton = document.createElement('button');
             resetPassButton.className = 'button-action';
             resetPassButton.textContent = '重设密码';
-            resetPassButton.onclick = () => showPasswordResetForm(user.id, user.username, li, user.role); 
+            resetPassButton.onclick = () => showPasswordResetForm(user.id, user.username, li, user.role);
             actionsDiv.appendChild(resetPassButton);
 
             if (user.username !== 'anyone') {
@@ -805,7 +884,7 @@ async function loadUsersForAdmin(currentAdminId) {
     });
 }
 
-function showPasswordResetForm(userId, username, listItemElement, userRole) { 
+function showPasswordResetForm(userId, username, listItemElement, userRole) {
     const existingForms = document.querySelectorAll('.password-edit-form-container');
     existingForms.forEach(form => form.remove());
 
@@ -825,7 +904,7 @@ function showPasswordResetForm(userId, username, listItemElement, userRole) {
     saveButton.textContent = '保存新密码';
     saveButton.style.marginRight = '10px';
 
-    form.onsubmit = (event) => handleUpdatePasswordByAdmin(event, userId, username, saveButton); 
+    form.onsubmit = (event) => handleUpdatePasswordByAdmin(event, userId, username, saveButton);
 
     const currentUserP = document.createElement('p');
     currentUserP.innerHTML = `正在为用户 <strong>${escapeHtml(username)}</strong> (${userRole}) 重设密码：`;
@@ -940,6 +1019,52 @@ async function deleteUserByAdmin(userId, username) {
     }
 }
 
+// --- 用户注册 ---
+function setupRegisterForm() {
+    const registerForm = document.getElementById('registerForm');
+    const registerButton = document.getElementById('registerButton');
+    if (!registerForm || !registerButton) return;
+
+    registerForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        displayMessage('', 'info', 'registerMessage');
+
+        const username = document.getElementById('username').value.trim();
+        const password = document.getElementById('password').value;
+        const confirmPassword = document.getElementById('confirmPassword').value;
+
+        if (!username) {
+            displayMessage('用户名不能为空。', 'error', 'registerMessage');
+            return;
+        }
+        if (password.length < 6) {
+            displayMessage('密码长度至少为 6 位。', 'error', 'registerMessage');
+            return;
+        }
+        if (password !== confirmPassword) {
+            displayMessage('两次输入的密码不一致，请仔细核对。', 'error', 'registerMessage');
+            return;
+        }
+
+        registerButton.disabled = true;
+        registerButton.textContent = '正在注册中...';
+
+        const result = await fetchData('/api/users/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+
+        if (result && result.id) {
+            displayMessage('注册成功！正在跳转至登录界面...', 'success', 'registerMessage');
+            setTimeout(() => { window.location.href = '/login?registered=true'; }, 1200);
+        }
+
+        registerButton.disabled = false;
+        registerButton.textContent = '确认注册账户';
+    });
+}
+
 // --- 修改自身密码 ---
 function setupChangeOwnPasswordForm() {
     const form = document.getElementById('changeOwnPasswordForm');
@@ -951,6 +1076,10 @@ function setupChangeOwnPasswordForm() {
             const newPassword = document.getElementById('newPasswordUser').value;
             const confirmNewPassword = document.getElementById('confirmNewPasswordUser').value;
 
+            if (newPassword.length < 6) {
+                displayMessage('新密码长度至少为 6 位。', 'error', 'changePasswordMessage');
+                return;
+            }
             if (newPassword !== confirmNewPassword) {
                 displayMessage('两次输入的新密码不一致。', 'error', 'changePasswordMessage');
                 return;
@@ -979,32 +1108,32 @@ function setupChangeOwnPasswordForm() {
 document.addEventListener('DOMContentLoaded', () => {
     const path = window.location.pathname;
 
-    const usernameFromServer = (typeof currentUsernameFromServer !== 'undefined' && currentUsernameFromServer !== "{{username}}") 
-        ? currentUsernameFromServer 
-        : (typeof currentUsername !== 'undefined' && currentUsername !== "{{username}}") 
+    const usernameFromServer = (typeof currentUsernameFromServer !== 'undefined' && currentUsernameFromServer !== "{{username}}")
+        ? currentUsernameFromServer
+        : (typeof currentUsername !== 'undefined' && currentUsername !== "{{username}}")
         ? currentUsername : '访客';
-    const roleFromServer = (typeof currentUserRoleFromServer !== 'undefined' && currentUserRoleFromServer !== "{{userRole}}") 
+    const roleFromServer = (typeof currentUserRoleFromServer !== 'undefined' && currentUserRoleFromServer !== "{{userRole}}")
         ? currentUserRoleFromServer : 'anonymous';
-    const userIdFromServer = (typeof currentUserIdFromServer !== 'undefined' && currentUserIdFromServer !== "{{userId}}") 
-        ? currentUserIdFromServer : ''; 
-    const adminIdFromServer = (typeof currentAdminId !== 'undefined' && currentAdminId !== "{{adminUserId}}") 
+    const userIdFromServer = (typeof currentUserIdFromServer !== 'undefined' && currentUserIdFromServer !== "{{userId}}")
+        ? currentUserIdFromServer : '';
+    const adminIdFromServer = (typeof currentAdminId !== 'undefined' && currentAdminId !== "{{adminUserId}}")
         ? currentAdminId : '';
-    const articleIdFromServer = (typeof currentArticleId !== 'undefined' && currentArticleId !== "{{articleId}}") 
+    const articleIdFromServer = (typeof currentArticleId !== 'undefined' && currentArticleId !== "{{articleId}}")
         ? currentArticleId : '';
 
-    currentAdminIdGlobal = adminIdFromServer; 
-    currentUserIdGlobal = userIdFromServer;   
+    currentAdminIdGlobal = adminIdFromServer;
+    currentUserIdGlobal = userIdFromServer;
 
     // 1. 初始化全站科技导航栏
     setupNavigation(usernameFromServer, roleFromServer, userIdFromServer);
 
     // 2. 页脚数据与微光统计挂载
     const footer = document.querySelector('footer');
-    const copyright = document.getElementById('copyrightFooter'); 
+    const copyright = document.getElementById('copyrightFooter');
     if (footer && copyright) {
         const statsElement = document.createElement('p');
         statsElement.style.margin = '6px 0';
-        statsElement.innerHTML = `🌐 全站实时访问量: <strong id="traffic-stats-views" style="color: var(--cyber-cyan);">...</strong> 次`; 
+        statsElement.innerHTML = `🌐 全站实时访问量: <strong id="traffic-stats-views" style="color: var(--cyber-cyan);">...</strong> 次`;
         footer.insertBefore(statsElement, copyright);
     }
 
@@ -1014,6 +1143,8 @@ document.addEventListener('DOMContentLoaded', () => {
         currentArticleListSearch = urlParams.get('search') || '';
         currentArticleListPage = parseInt(urlParams.get('page'), 10) || 1;
         currentArticleListCategory = urlParams.get('category') || 'all';
+        currentArticleListSort = urlParams.get('sort') || 'latest';
+        const sortSelect=document.getElementById('sortSelect'); if(sortSelect){sortSelect.value=currentArticleListSort; sortSelect.addEventListener('change',()=>loadArticles(searchInput?searchInput.value.trim():'',1,categorySelect?categorySelect.value:'all',sortSelect.value));}
 
         const searchInput = document.getElementById('searchInput');
         const categorySelect = document.getElementById('categoryFilterSelect');
@@ -1024,12 +1155,13 @@ document.addEventListener('DOMContentLoaded', () => {
             searchInput.value = currentArticleListSearch;
         }
 
-        loadArticles(currentArticleListSearch, currentArticleListPage, currentArticleListCategory); 
+        loadArticles(currentArticleListSearch, currentArticleListPage, currentArticleListCategory, currentArticleListSort);
+        document.addEventListener('keydown',e=>{ if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')){ e.preventDefault(); searchInput?.focus(); } });
 
         if (searchForm && searchInput) {
             searchForm.addEventListener('submit', (e) => {
                 e.preventDefault();
-                loadArticles(searchInput.value.trim(), 1, categorySelect ? categorySelect.value : 'all'); 
+                loadArticles(searchInput.value.trim(), 1, categorySelect ? categorySelect.value : 'all');
             });
         }
         if (categorySelect) {
@@ -1040,29 +1172,33 @@ document.addEventListener('DOMContentLoaded', () => {
         if (clearSearchButton) {
             clearSearchButton.addEventListener('click', () => {
                 if (searchInput) searchInput.value = '';
-                if (categorySelect) categorySelect.value = 'all'; 
-                loadArticles('', 1, 'all'); 
+                if (categorySelect) categorySelect.value = 'all';
+                loadArticles('', 1, 'all');
             });
         }
     } else if (path.startsWith('/article/')) {
-        if (path.startsWith('/article/new') || path.startsWith('/article/edit')) { 
+        if (path.startsWith('/article/new') || path.startsWith('/article/edit')) {
             initializeRichTextEditor();
-            setupArticleForm(); 
+            setupArticleForm();
             const urlParams = new URLSearchParams(window.location.search);
             const articleId = urlParams.get('id');
-            if (articleId && path.startsWith('/article/edit')) { 
-                loadArticleForEditing(articleId); 
+            if (articleId && path.startsWith('/article/edit')) {
+                loadArticleForEditing(articleId);
             }
-        } else if (path.startsWith('/article/view') && articleIdFromServer) { 
-            loadComments(articleIdFromServer); 
-            setupCommentForm(articleIdFromServer); 
+        } else if (path.startsWith('/article/view') && articleIdFromServer) {
+            loadComments(articleIdFromServer);
+            setupCommentForm(articleIdFromServer);
         }
     } else if (path === '/admin/users') {
-        loadUsersForAdmin(currentAdminIdGlobal); 
+        loadUsersForAdmin(currentAdminIdGlobal);
         setupAdminUserForm();
-        setupSiteSettingsForm(); 
+        setupSiteSettingsForm();
+    } else if (path === '/register') {
+        setupRegisterForm();
     } else if (path === '/change-password') {
         setupChangeOwnPasswordForm();
+    } else if (path === '/management') {
+        loadManagementOverview();
     } else if (path === '/admin/stats') {
         loadDetailedStats();
     }

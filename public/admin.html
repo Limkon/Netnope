@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>管理面板 - 网络福利资源分享网站</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="theme-color" content="#0a0e17">
     <style>
         .admin-section-grid {
             display: grid;
@@ -92,14 +94,15 @@
                     </div>
                     <div>
                         <label for="newPassword">初始密码:</label>
-                        <input type="password" id="newPassword" name="password" placeholder="会员可为空，管理员/咨询师必填">
+                        <input type="password" id="newPassword" name="password" placeholder="会员可留空；一旦填写或管理员/咨询师须至少 6 位">
                     </div>
                     <div>
-                        <label for="newRole">分配权限角色:</label>
+                        <label for="newRole">分配权限角色 (创建 anyone 即开启匿名只读访问, 删除该用户即关停):</label>
                         <select id="newRole" name="role">
                             <option value="member" selected>会员 (member) - 浏览与评论</option>
                             <option value="consultant">咨询师 (consultant) - 创作与编辑</option>
                             <option value="admin">系统管理员 (admin) - 全局控制</option>
+                            <option value="anonymous">匿名访客开关 (用户名须填 anyone)</option>
                         </select>
                     </div>
                     <div class="form-actions" style="margin-top: 15px;">

@@ -23,6 +23,59 @@ function getGeneralNavData(session) {
     };
 }
 
+const MIN_PASSWORD_LENGTH = 6;
+// 登录限流: 同 IP+用户名 10 分钟内失败 10 次后拒绝 (内存计数, 重启清零)
+const loginFailures = new Map();
+function loginRateLimited(req, username) {
+    const key = `${req.socket?.remoteAddress||''}|${String(username||'').toLowerCase()}`;
+    const now = Date.now();
+    const rec = loginFailures.get(key);
+    if (rec && now - rec.first > 10*60*1000) { loginFailures.delete(key); return false; }
+    return !!(rec && rec.count >= 10);
+}
+function recordLoginFailure(req, username) {
+    const key = `${req.socket?.remoteAddress||''}|${String(username||'').toLowerCase()}`;
+    const now = Date.now(); const rec = loginFailures.get(key);
+    if (!rec || now - rec.first > 10*60*1000) loginFailures.set(key, {first: now, count: 1});
+    else rec.count++;
+}
+function clearLoginFailures(req, username) {
+    loginFailures.delete(`${req.socket?.remoteAddress||''}|${String(username||'').toLowerCase()}`);
+}
+// 保留用户名: 'anyone' 是开启匿名访问的系统开关账号, 'admin' 为预置管理员, 均禁止被普通注册占用
+// (旧实现下若 anyone 尚不存在, 任何人都能注册同名账号并被 storage 特判成匿名角色)
+const RESERVED_USERNAMES = new Set(['anyone', 'admin']);
+
+// 返回错误信息字符串, 通过校验返回 null
+function validateUsername(rawUsername, { allowAnyone = false } = {}) {
+    if (typeof rawUsername !== 'string' || rawUsername.trim() === '') {
+        return '用户名不能为空。';
+    }
+    const username = rawUsername.trim();
+    if (username.length < 2 || username.length > 24) {
+        return '用户名长度须为 2-24 个字符。';
+    }
+    if (allowAnyone && username === 'anyone') return null;
+    if (RESERVED_USERNAMES.has(username.toLowerCase())) {
+        return '该用户名为系统保留名称, 不可使用。';
+    }
+    if (!/^[\p{L}\p{N}_-]+$/u.test(username)) {
+        return '用户名只能包含字母、数字、下划线和连字符。';
+    }
+    return null;
+}
+
+// required=true 时空密码也报错; 非 required 时仅当填写了才校验长度。返回错误信息或 null
+function validatePassword(password, { required = true } = {}) {
+    if (typeof password !== 'string' || password === '') {
+        return required ? `密码不能为空, 至少 ${MIN_PASSWORD_LENGTH} 位。` : null;
+    }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+        return `密码长度至少为 ${MIN_PASSWORD_LENGTH} 位。`;
+    }
+    return null;
+}
+
 module.exports = {
     // ( ... getLoginPage, loginUser, logoutUser, getRegisterPage, registerUser 无修改 ... )
     getLoginPage: (context) => {
@@ -43,11 +96,19 @@ module.exports = {
                 ...getGeneralNavData(context.session)
             }, 400);
         }
-        const user = storage.findUserByUsername(username); 
+        if (loginRateLimited(context.req, username)) {
+            return serveHtmlWithPlaceholders(context.res, path.join(PUBLIC_DIR, 'login.html'), {
+                error_message: '登录失败次数过多，请 10 分钟后再试。', username_value: username || '',
+                ...getGeneralNavData(context.session)
+            }, 429);
+        }
+        const user = storage.findUserByUsername(typeof username === 'string' ? username.trim() : username);
         if (user && user.salt && auth.verifyPassword(password, user.salt, user.hashedPassword)) {
+            clearLoginFailures(context.req, username);
             auth.login(context.res, { id: user.id, username: user.username, role: user.role });
             redirect(context.res, '/');
         } else {
+            recordLoginFailure(context.req, username);
             serveHtmlWithPlaceholders(context.res, path.join(PUBLIC_DIR, 'login.html'), {
                 error_message: '用户名或密码错误。', username_value: username || '',
                 ...getGeneralNavData(context.session)
@@ -67,25 +128,24 @@ module.exports = {
         });
     },
     registerUser: (context) => {
-        const { username, password } = context.body; 
-        if (!username || username.trim() === '') {
-            context.res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "用户名不能为空。" }));
-        }
+        const { username, password } = context.body;
+        const usernameError = validateUsername(username);
+        if (usernameError) return sendBadRequest(context.res, usernameError);
+        // 公开注册必须设置密码 (旧实现允许空密码注册, 等于建了个无密的裸账号)
+        const passwordError = validatePassword(password, { required: true });
+        if (passwordError) return sendBadRequest(context.res, passwordError);
         if (storage.findUserByUsername(username.trim())) {
-            context.res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "此用户名已被注册。" }));
+            return serveJson(context.res, { message: "此用户名已被注册。" }, 409);
         }
         const newUser = storage.saveUser({
             username: username.trim(),
-            password: password, 
+            password: password,
             role: 'member'
         });
         if (newUser && newUser.id) {
             serveJson(context.res, { id: newUser.id, username: newUser.username, role: newUser.role }, 201);
         } else {
-            context.res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            context.res.end(JSON.stringify({ message: "注册过程中发生错误，请稍后再试。" }));
+            return sendError(context.res, "注册过程中发生错误，请稍后再试。");
         }
     },
     
@@ -161,56 +221,60 @@ module.exports = {
         serveJson(context.res, users);
     },
     createUserByAdmin: (context) => {
-        const { username, password, role = 'member' } = context.body;
-        if (!username || username.trim() === '') {
-             context.res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-             return context.res.end(JSON.stringify({ message: "用户名不能为空。" }));
+        const { username, password } = context.body;
+        let { role = 'member' } = context.body;
+        const trimmedUsername = typeof username === 'string' ? username.trim() : '';
+
+        // 管理员创建名为 anyone 的账号即开启匿名访问开关: 角色强制为 anonymous, 忽略密码
+        const isAnyoneSwitch = trimmedUsername === 'anyone';
+        const usernameError = validateUsername(username, { allowAnyone: true });
+        if (usernameError) return sendBadRequest(context.res, usernameError);
+
+        if (isAnyoneSwitch) {
+            role = 'anonymous';
+        } else {
+            if (!['member', 'consultant', 'admin'].includes(role)) {
+                return sendBadRequest(context.res, "无效的角色值, 只能为 member / consultant / admin (匿名开关请新建用户名 anyone)。");
+            }
+            // 管理员/咨询师必须设置 >=6 位密码; 会员可留空 (兼容历史无密会员), 但一旦填写也要 >=6 位
+            const passwordError = validatePassword(password, { required: role === 'admin' || role === 'consultant' });
+            if (passwordError) return sendBadRequest(context.res, passwordError);
         }
-        if ((role === 'admin' || role === 'consultant') && (!password || password.trim() === '')) {
-            context.res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "管理员或咨询师的密码不能为空。" }));
+
+        if (storage.findUserByUsername(trimmedUsername)) {
+            return serveJson(context.res, { message: "用户名已存在。" }, 409);
         }
-        if (storage.findUserByUsername(username.trim())) {
-            context.res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "用户名已存在。" }));
-        }
-        const newUser = storage.saveUser({ username: username.trim(), password: password, role });
-        if (newUser && newUser.id) { 
+        const newUser = storage.saveUser({ username: trimmedUsername, password: isAnyoneSwitch ? undefined : password, role });
+        if (newUser && newUser.id) {
             serveJson(context.res, { id: newUser.id, username: newUser.username, role: newUser.role }, 201);
         } else {
-            context.res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            context.res.end(JSON.stringify({ message: "创建用户失败。可能是用户名已存在或发生内部错误。" }));
+            return sendError(context.res, "创建用户失败。可能是用户名已存在或发生内部错误。");
         }
     },
     deleteUserByAdmin: (context) => {
         const pathParts = context.pathname.split('/'); 
         const userIdToDelete = pathParts[4]; 
         if (!userIdToDelete) {
-             context.res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-             return context.res.end(JSON.stringify({ message: "缺少用户 ID。" }));
+             return sendBadRequest(context.res, "缺少用户 ID。");
         }
         const userToDelete = storage.findUserById(userIdToDelete);
         if (!userToDelete) {
-            context.res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "找不到要删除的用户。" }));
+            return sendNotFound(context.res, "找不到要删除的用户。");
         }
         if (userIdToDelete === context.session.userId) {
-            context.res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "管理员不能删除自己的帐号。" }));
+            return sendForbidden(context.res, "管理员不能删除自己的帐号。");
         }
         if (userToDelete.role === 'admin') {
             const allUsers = storage.getUsers();
             const adminUsers = allUsers.filter(u => u.role === 'admin');
             if (adminUsers.length <= 1) {
-                context.res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-                return context.res.end(JSON.stringify({ message: "不能删除最后一位管理员。系统至少需要一位管理员。" }));
+                return sendForbidden(context.res, "不能删除最后一位管理员。系统至少需要一位管理员。");
             }
         }
         if (storage.deleteUser(userIdToDelete)) {
             serveJson(context.res, { message: `用户 ${userToDelete.username} (ID: ${userIdToDelete}) 已成功删除。` });
         } else {
-            context.res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            context.res.end(JSON.stringify({ message: "删除用户失败。" }));
+            return sendError(context.res, "删除用户失败。");
         }
     },
     updateUserPasswordByAdmin: (context) => {
@@ -218,16 +282,15 @@ module.exports = {
         const userIdToUpdate = pathParts[4]; 
         const { newPassword } = context.body;
         if (!userIdToUpdate) {
-            return sendBadRequest(context.res, JSON.stringify({ message: "路径中缺少用户 ID。" }));
+            return sendBadRequest(context.res, "路径中缺少用户 ID。");
         }
         const userToUpdate = storage.findUserById(userIdToUpdate);
         if (!userToUpdate) {
-            context.res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "找不到要更新密码的用户。" }));
+            return sendNotFound(context.res, "找不到要更新密码的用户。");
         }
-        if ((userToUpdate.role === 'admin' || userToUpdate.role === 'consultant') && (newPassword === undefined || newPassword === null || newPassword.trim() === '')) {
-            return sendBadRequest(context.res, JSON.stringify({ message: "管理员或咨询师的新密码不能为空。" }));
-        }
+        // 管理员/咨询师必须 >=6 位; 会员可留空, 但填写时同样不得少于 6 位
+        const passwordError = validatePassword(newPassword, { required: userToUpdate.role === 'admin' || userToUpdate.role === 'consultant' });
+        if (passwordError) return sendBadRequest(context.res, passwordError);
         const userDataForUpdate = { 
             id: userToUpdate.id, 
             username: userToUpdate.username, 
@@ -239,8 +302,7 @@ module.exports = {
         if (updatedUser && updatedUser.id) { 
             serveJson(context.res, { message: `用户 ${userToUpdate.username} 的密码已成功更新。` });
         } else {
-            context.res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            context.res.end(JSON.stringify({ message: "更新密码失败。请查看服务器日志。" }));
+            return sendError(context.res, "更新密码失败。请查看服务器日志。");
         }
     },
     getChangePasswordPage: (context) => {
@@ -254,27 +316,24 @@ module.exports = {
     changeOwnPassword: (context) => {
         const { currentPassword, newPassword, confirmNewPassword } = context.body;
         const userId = context.session.userId;
-        if (newPassword !== confirmNewPassword) {
-            return sendBadRequest(context.res, JSON.stringify({ message: "新密码和确认密码不匹配。" }));
+        if (typeof newPassword !== 'string' || newPassword !== confirmNewPassword) {
+            return sendBadRequest(context.res, "新密码和确认密码不匹配。");
         }
         const user = storage.findUserById(userId);
         if (!user || !user.salt) { 
-            context.res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "无法验证当前用户。" }));
+            return sendError(context.res, "无法验证当前用户。");
         }
         if (!auth.verifyPassword(currentPassword, user.salt, user.hashedPassword)) {
-            context.res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-            return context.res.end(JSON.stringify({ message: "当前密码不正确。" }));
+            return sendForbidden(context.res, "当前密码不正确。");
         }
-        if ((user.role === 'admin' || user.role === 'consultant') && newPassword.trim() === '') {
-             return sendBadRequest(context.res, JSON.stringify({ message: "管理员或咨询师的新密码不能为空。" }));
-        }
+        // 修改自己的密码须 >=6 位 (含历史无密会员: 第一次改密即补上密码, 而非继续裸奔)
+        const passwordError = validatePassword(newPassword, { required: true });
+        if (passwordError) return sendBadRequest(context.res, passwordError);
         const updatedUser = storage.saveUser({ ...user, password: newPassword });
         if (updatedUser) {
             serveJson(context.res, { message: "密码已成功修改。" });
         } else {
-            context.res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            context.res.end(JSON.stringify({ message: "修改密码失败，请稍后再试。" }));
+            return sendError(context.res, "修改密码失败，请稍后再试。");
         }
     },
 

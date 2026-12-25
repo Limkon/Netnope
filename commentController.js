@@ -57,8 +57,9 @@ module.exports = {
 
     // API: 创建评论
     createComment: (context) => {
-        // 权限检查：允许 'anonymous' (即 'anyone' 用户)
-        if (!context.session || (context.session.role !== 'member' && context.session.role !== 'consultant' && context.session.role !== 'anonymous')) {
+        // 权限检查：允许登录用户 (member/consultant/admin) 与 'anonymous' (即 'anyone' 用户)
+        // 旧实现独独漏了 admin: 管理员登录后评论会被 403「您必须登录」, 且详情页不显示评论框。
+        if (!context.session || (context.session.role !== 'member' && context.session.role !== 'consultant' && context.session.role !== 'admin' && context.session.role !== 'anonymous')) {
             return sendForbidden(context.res, "您必须登录才能发表评论。");
         }
         
@@ -72,6 +73,7 @@ module.exports = {
         if (!content || content.trim() === '') {
             return sendBadRequest(context.res, "评论内容不能为空。");
         }
+        if (content.trim().length > 2000) return sendBadRequest(context.res, "评论不能超过 2000 字。");
 
         // 验证文章是否存在
         const article = storage.findArticleById(articleId);
